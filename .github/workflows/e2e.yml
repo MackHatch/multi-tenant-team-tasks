@@ -1,0 +1,102 @@
+name: E2E Tests
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: team_tasks_test
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Generate Prisma Client
+        run: npx prisma generate
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/team_tasks_test?schema=public
+
+      - name: Reset test database
+        run: npm run test:reset-db
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/team_tasks_test?schema=public
+          NEXTAUTH_URL: http://localhost:3000
+          NEXTAUTH_SECRET: test-secret-key-for-ci
+          GITHUB_ID: test-github-id
+          GITHUB_SECRET: test-github-secret
+          GOOGLE_CLIENT_ID: test-google-client-id
+          GOOGLE_CLIENT_SECRET: test-google-client-secret
+          ENABLE_DEMO_LOGIN: 'true'
+          DEMO_USER_EMAIL: demo@demo.local
+          DEMO_USER_NAME: Demo User
+          ENABLE_TEST_LOGIN: 'true'
+          NODE_ENV: test
+
+      - name: Build application
+        run: npm run build
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/team_tasks_test?schema=public
+          NEXTAUTH_URL: http://localhost:3000
+          NEXTAUTH_SECRET: test-secret-key-for-ci
+          GITHUB_ID: test-github-id
+          GITHUB_SECRET: test-github-secret
+          GOOGLE_CLIENT_ID: test-google-client-id
+          GOOGLE_CLIENT_SECRET: test-google-client-secret
+          ENABLE_DEMO_LOGIN: 'true'
+          DEMO_USER_EMAIL: demo@demo.local
+          DEMO_USER_NAME: Demo User
+          ENABLE_TEST_LOGIN: 'true'
+          NODE_ENV: test
+
+      - name: Run Playwright tests
+        run: npm run test:e2e
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/team_tasks_test?schema=public
+          NEXTAUTH_URL: http://localhost:3000
+          NEXTAUTH_SECRET: test-secret-key-for-ci
+          GITHUB_ID: test-github-id
+          GITHUB_SECRET: test-github-secret
+          GOOGLE_CLIENT_ID: test-google-client-id
+          GOOGLE_CLIENT_SECRET: test-google-client-secret
+          ENABLE_DEMO_LOGIN: 'true'
+          DEMO_USER_EMAIL: demo@demo.local
+          DEMO_USER_NAME: Demo User
+          ENABLE_TEST_LOGIN: 'true'
+          NODE_ENV: test
+
+      - name: Upload Playwright trace on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-trace
+          path: test-results/
+          retention-days: 30

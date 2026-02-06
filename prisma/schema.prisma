@@ -1,0 +1,240 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  MEMBER
+}
+
+enum TaskStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id            String            @id @default(uuid())
+  name          String?
+  email         String?            @unique
+  emailVerified DateTime?
+  image         String?
+  createdAt     DateTime          @default(now())
+
+  // NextAuth relations
+  accounts      Account[]
+  sessions      Session[]
+
+  // App relations
+  memberships   Membership[]
+  createdOrgs   Organization[]
+  acceptedInvites Invite[] @relation("AcceptedInvites")
+
+  @@index([email])
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(uuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  oauth_token_secret String?
+  oauth_token       String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+model Organization {
+  id             String       @id @default(uuid())
+  name           String
+  slug           String        @unique
+  createdByUserId String
+  createdAt      DateTime      @default(now())
+
+  // Relations
+  createdBy      User          @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  memberships    Membership[]
+  invites        Invite[]
+  tasks          Task[]
+  taskComments   TaskComment[]
+  auditEvents    AuditEvent[]
+  slugRedirects  OrgSlugRedirect[]
+
+  @@index([slug])
+  @@index([createdByUserId])
+  @@map("organizations")
+}
+
+model OrgSlugRedirect {
+  id        String       @id @default(uuid())
+  orgId     String
+  fromSlug String       @unique
+  toSlug    String
+  createdAt DateTime     @default(now())
+
+  // Relations
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@map("org_slug_redirects")
+}
+
+model Membership {
+  id             String       @id @default(uuid())
+  orgId          String
+  userId         String
+  role           Role
+  joinedAt       DateTime     @default(now())
+
+  // Relations
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  
+  // Relations from other models
+  invitedInvites Invite[]     @relation("InvitedByMembership")
+  createdTasks   Task[]       @relation("TaskCreator")
+  assignedTasks  Task[]       @relation("TaskAssignee")
+  decidedTasks   Task[]       @relation("TaskDecision")
+  taskComments   TaskComment[]
+  auditEvents    AuditEvent[]
+
+  @@unique([orgId, userId])
+  @@index([userId])
+  @@index([orgId])
+  @@map("memberships")
+}
+
+model Invite {
+  id                   String       @id @default(uuid())
+  orgId                String
+  email                String
+  role                 Role
+  tokenHash            String
+  expiresAt            DateTime
+  invitedByMembershipId String
+  acceptedByUserId     String?
+  acceptedAt           DateTime?
+  createdAt            DateTime     @default(now())
+
+  // Relations
+  organization         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  invitedByMembership  Membership  @relation("InvitedByMembership", fields: [invitedByMembershipId], references: [id], onDelete: Restrict)
+  acceptedByUser       User?       @relation("AcceptedInvites", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, email])
+  @@index([orgId])
+  @@index([tokenHash])
+  @@map("invites")
+}
+
+model Task {
+  id                    String        @id @default(uuid())
+  orgId                 String
+  title                 String
+  description           String?
+  status                TaskStatus    @default(DRAFT)
+  createdByMembershipId String
+  assignedToMembershipId String?
+  submittedAt           DateTime?
+  decidedAt            DateTime?
+  decisionByMembershipId String?
+  decisionReason        String?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  // Relations
+  organization          Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdByMembership   Membership   @relation("TaskCreator", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+  assignedToMembership  Membership?  @relation("TaskAssignee", fields: [assignedToMembershipId], references: [id], onDelete: SetNull)
+  decisionByMembership  Membership?  @relation("TaskDecision", fields: [decisionByMembershipId], references: [id], onDelete: SetNull)
+  comments              TaskComment[]
+
+  @@index([orgId, status, createdAt])
+  @@index([orgId])
+  @@index([createdByMembershipId])
+  @@index([assignedToMembershipId])
+  @@map("tasks")
+}
+
+model TaskComment {
+  id                 String   @id @default(uuid())
+  orgId              String
+  taskId             String
+  authorMembershipId String
+  body               String
+  createdAt          DateTime @default(now())
+
+  // Relations
+  organization       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  task               Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorMembership   Membership   @relation(fields: [authorMembershipId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, createdAt])
+  @@index([orgId])
+  @@index([authorMembershipId])
+  @@map("task_comments")
+}
+
+model AuditEvent {
+  id                String       @id @default(uuid())
+  orgId             String
+  actorMembershipId String?
+  entityType        String       // e.g., "Task", "Organization", "Membership"
+  entityId          String
+  action            String       // e.g., "create", "update", "delete", "approve", "reject"
+  metadata          Json?
+  createdAt         DateTime     @default(now())
+
+  // Relations
+  organization      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  actorMembership   Membership?  @relation(fields: [actorMembershipId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, createdAt])
+  @@index([orgId])
+  @@index([actorMembershipId])
+  @@index([entityType, entityId])
+  @@map("audit_events")
+}
